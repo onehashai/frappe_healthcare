@@ -7,7 +7,25 @@ frappe.ui.form.on('Inpatient Medication Entry', {
 		frm.ignore_doctypes_on_cancel_all = ['Stock Entry'];
 		frm.fields_dict['medication_orders'].grid.wrapper.find('.grid-add-row').hide();
 
-		frm.set_query('item_code', () => {
+		frm.set_query("patient", () => {
+			return {
+				filters: {
+					inpatient_record: ["!=", ""],
+					inpatient_status: "Admitted",
+				},
+			};
+		});
+
+		frm.set_query("patient", "medication_orders", () => {
+			return {
+				filters: {
+					inpatient_record: ["!=", ""],
+					inpatient_status: "Admitted",
+				},
+			};
+		});
+
+		frm.set_query("item_code", () => {
 			return {
 				filters: {
 					is_stock_item: 1

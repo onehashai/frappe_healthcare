@@ -98,21 +98,20 @@ class LabTest(Document):
 						title=_("Mandatory Results"),
 					)
 
-
-def before_insert(self):
-	if self.service_request:
-		lab_test = frappe.db.exists(
-			"Lab Test",
-			{"service_request": self.service_request, "docstatus": ["!=", 2]},
-		)
-		if lab_test:
-			frappe.throw(
-				_("Lab Test {0} already created from service request {1}").format(
-					frappe.bold(get_link_to_form("Lab Test", lab_test)),
-					frappe.bold(get_link_to_form("Service Request", self.service_request)),
-				),
-				title=_("Already Exist"),
+	def before_insert(self):
+		if self.service_request:
+			lab_test = frappe.db.exists(
+				"Lab Test",
+				{"service_request": self.service_request, "docstatus": ["!=", 2]},
 			)
+			if lab_test:
+				frappe.throw(
+					_("Lab Test {0} already created from service request {1}").format(
+						frappe.bold(get_link_to_form("Lab Test", lab_test)),
+						frappe.bold(get_link_to_form("Service Request", self.service_request)),
+					),
+					title=_("Already Exist"),
+				)
 
 
 def create_test_from_template(lab_test):
@@ -324,7 +323,11 @@ def create_sample_doc(template, patient, invoice, company=None):
 			sample_collection = frappe.get_doc("Sample Collection", sample_exists)
 			quantity = int(sample_collection.sample_qty) + int(template.sample_qty)
 			if template.sample_details:
-				sample_details = sample_collection.sample_details + "\n-\n" + _("Test :")
+				sample_details = (
+					(sample_collection.sample_details + "\n-\n")
+					if sample_collection.sample_details
+					else "" + _("Test :")
+				)
 				sample_details += (template.get("lab_test_name") or template.get("template")) + "\n"
 				sample_details += _("Collection Details:") + "\n\t" + template.sample_details
 				frappe.db.set_value(
