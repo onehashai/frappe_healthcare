@@ -24,7 +24,16 @@ class TherapyType(Document):
 		create_item_from_therapy(self)
 
 	def on_update(self):
-		if self.change_in_item:
+		doc_before_save = self.get_doc_before_save()
+		if not doc_before_save:
+			return
+		if (
+			doc_before_save.rate != self.rate
+			or doc_before_save.is_billable != self.is_billable
+			or doc_before_save.item_group != self.item_group
+			or doc_before_save.description != self.description
+			or doc_before_save.get("gst_hsn_code") != self.get("gst_hsn_code")
+		):
 			self.update_item_and_item_price()
 
 	def enable_disable_item(self):
@@ -57,8 +66,6 @@ class TherapyType(Document):
 		elif not self.is_billable and self.item:
 			frappe.db.set_value("Item", self.item, "disabled", 1)
 
-		self.db_set("change_in_item", 0)
-
 	@frappe.whitelist()
 	def add_exercises(self):
 		exercises = self.get_exercises_for_body_parts()
@@ -74,7 +81,9 @@ class TherapyType(Document):
 			ch.idx = last_idx + i + 1
 
 	def get_exercises_for_body_parts(self):
-		body_parts = [entry.body_part for entry in self.therapy_for]
+		body_parts = [entry.body_part for entry in (self.get("therapy_for") or []) if entry.body_part]
+		if not body_parts:
+			frappe.throw(_("Please select at least one body part in Therapy For before adding exercises."))
 
 		exercises = frappe.db.sql(
 			"""

@@ -11,9 +11,13 @@ from frappe.utils.make_random import get_random
 from healthcare.healthcare.doctype.inpatient_record.inpatient_record import (
 	admit_patient,
 	discharge_patient,
+	get_unbilled_inpatient_docs,
 	schedule_discharge,
 )
-from healthcare.healthcare.doctype.lab_test.test_lab_test import create_patient_encounter
+from healthcare.healthcare.doctype.lab_test.test_lab_test import (
+	create_lab_test_template,
+	create_patient_encounter,
+)
 from healthcare.healthcare.utils import get_encounters_to_invoice
 
 
@@ -127,6 +131,37 @@ class TestInpatientRecord(FrappeTestCase):
 		self.assertRaises(frappe.ValidationError, ip_record_new.save)
 		frappe.db.sql("""delete from `tabInpatient Record`""")
 
+	def test_unbilled_lab_test_blocks_discharge(self):
+		frappe.db.sql("""delete from `tabInpatient Record`""")
+		ip_record = admit_inpatient()
+		lab_test = create_inpatient_lab_test(ip_record)
+		lab_test.submit()
+
+		self.assertIn(lab_test.name, get_unbilled_names("Lab Test", ip_record))
+
+		schedule_discharge(frappe.as_json({"patient": ip_record.patient}))
+		ip_record = frappe.get_doc("Inpatient Record", ip_record.name)
+		mark_invoiced_inpatient_occupancy(ip_record)
+		self.assertRaises(frappe.ValidationError, ip_record.discharge)
+
+	def test_cancelled_lab_test_does_not_block_discharge(self):
+		frappe.db.sql("""delete from `tabInpatient Record`""")
+		ip_record = admit_inpatient()
+		service_unit = ip_record.inpatient_occupancies[0].service_unit
+		lab_test = create_inpatient_lab_test(ip_record)
+		lab_test.submit()
+		lab_test.cancel()
+
+		self.assertNotIn(lab_test.name, get_unbilled_names("Lab Test", ip_record))
+
+		schedule_discharge(frappe.as_json({"patient": ip_record.patient}))
+		ip_record = frappe.get_doc("Inpatient Record", ip_record.name)
+		mark_invoiced_inpatient_occupancy(ip_record)
+		ip_record.discharge()
+		self.assertEqual(
+			"Vacant", frappe.db.get_value("Healthcare Service Unit", service_unit, "occupancy_status")
+		)
+
 
 def mark_invoiced_inpatient_occupancy(ip_record):
 	if ip_record.inpatient_occupancies:
@@ -156,6 +191,34 @@ def create_inpatient(patient):
 	inpatient_record.scheduled_date = today()
 	inpatient_record.company = "_Test Company"
 	return inpatient_record
+
+
+def admit_inpatient():
+	inpatient_record = create_inpatient(create_patient())
+	inpatient_record.expected_length_of_stay = 0
+	inpatient_record.save(ignore_permissions=True)
+	admit_patient(inpatient_record, get_healthcare_service_unit(), now_datetime())
+	return inpatient_record
+
+
+def create_inpatient_lab_test(inpatient_record):
+	lab_test = frappe.new_doc("Lab Test")
+	lab_test.template = create_lab_test_template(sample_collection=0).name
+	lab_test.patient = inpatient_record.patient
+	lab_test.patient_sex = inpatient_record.gender
+	lab_test.company = "_Test Company"
+	lab_test.inpatient_record = inpatient_record.name
+	lab_test.save()
+
+	for descriptive_test_item in lab_test.descriptive_test_items:
+		descriptive_test_item.result_value = 1
+	lab_test.save()
+
+	return lab_test
+
+
+def get_unbilled_names(doctype, inpatient_record):
+	return [entry.name for entry in get_unbilled_inpatient_docs(doctype, inpatient_record)]
 
 
 def get_healthcare_service_unit(unit_name=None):
